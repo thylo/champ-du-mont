@@ -38,7 +38,6 @@
     {#if store.device}{store.device.name} · {store.syncStatus}{/if}
     {#if catalogueUpdatedAt} · Catalogue du {formatDate(catalogueUpdatedAt)}{/if}
   </p>
-  {#if store.startError}<p class="c-error">{store.startError}</p>{/if}
   {#if store.rejectedCount}
     <p class="c-error">{store.rejectedCount} vente(s) refusée(s) par le serveur : prévenir la gestion, elles ne seront pas envoyées.</p>
   {/if}

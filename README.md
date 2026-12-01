@@ -43,17 +43,6 @@ Sans Coolify : `npm run prod:up` (app sur `127.0.0.1:8080` via `compose.override
 
 Si `VOLUNTEER_PASSWORD` change, chaque téléphone affiche un champ pour saisir le nouveau mot de passe. Les ventes restent sur le téléphone en attendant.
 
-## Migration vers le modèle anglais (décembre 2026)
-
-Le code et les données sont passés en anglais (base `ventes` → `sales`, champs `libelle` → `label`, etc.). Hors marché :
-
-1. Sauvegarder (`./scripts/sauvegarde.sh`).
-2. Sur Coolify, renommer les variables : `BENEVOLE_PASSWORD` → `VOLUNTEER_PASSWORD` et `GESTION_PASSWORD` → `MANAGER_PASSWORD` **en gardant les mêmes valeurs**, `VITE_BENEFICIAIRE` → `VITE_BENEFICIARY`, `VITE_CHAMP_REF` → `VITE_REFERENCE_FIELD` (`structure` → `structured`, `libre` → `free`).
-3. Déployer, puis se connecter tout de suite à la gestion : la connexion convertit le catalogue et copie les ventes dans `sales`.
-4. Ouvrir l'app sur chaque téléphone avec du réseau : il convertit ses données locales une fois.
-
-Ensuite, supprimer `src/lib/migration.js` et ses deux appels. L'ancienne base `ventes` peut être supprimée dans Fauxton.
-
 ## Sauvegarde
 
 Les sauvegardes automatiques de Coolify ne couvrent pas ce service :

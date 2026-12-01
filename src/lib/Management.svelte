@@ -1,6 +1,5 @@
 <script>
   import { checkPassword, listArticles, remote } from './db.svelte.js'
-  import { migrateServer } from './migration.js'
   import { METHOD_LABELS, euros, formatCents, formatReference, parseCents, summary } from './payment.js'
 
   let dbs = $state(null)
@@ -27,9 +26,7 @@
 
   async function open(password) {
     await checkPassword('manager', password)
-    const connected = { catalogue: remote('catalogue', 'manager', password), sales: remote('sales', 'manager', password) }
-    await migrateServer(connected.catalogue, connected.sales, remote('ventes', 'manager', password))
-    dbs = connected
+    dbs = { catalogue: remote('catalogue', 'manager', password), sales: remote('sales', 'manager', password) }
     articles = await listArticles(dbs.catalogue)
     localStorage.setItem(STORAGE_KEY, password)
   }

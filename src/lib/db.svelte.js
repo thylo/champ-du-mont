@@ -1,5 +1,4 @@
 import PouchDB from 'pouchdb-browser'
-import { migrateDevice } from './migration.js'
 import { structuredReference, total } from './payment.js'
 
 /** Local databases (IndexedDB): the checkout works without network. */
@@ -14,7 +13,6 @@ export const store = $state({
   pendingSale: null, // transfer sale waiting for payment
   rejectedCount: 0, // sales rejected by the server (never sent again)
   passwordRejected: false, // the volunteer password changed on the server
-  startError: '',
 })
 
 // Never send cookies: CouchDB prefers a session cookie (e.g. Fauxton) over basic auth
@@ -77,12 +75,6 @@ export async function setUpDevice(name, password) {
 }
 
 export async function start() {
-  try {
-    await migrateDevice(sales, remote, (name) => new PouchDB(name))
-  } catch (err) {
-    store.startError = `Mise à jour des données impossible (${err.message}). Connectez le téléphone au réseau puis relancez l'app.`
-    return
-  }
   const device = await sales.get('_local/device').catch(() => null)
   store.device = device && { number: device.number, name: device.name }
   if (!device) return

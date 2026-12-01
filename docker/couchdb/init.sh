@@ -29,14 +29,6 @@ for base in catalogue sales; do
   put "/$base/_design/rules" "{\"validate_doc_update\":\"$rule\"}"
 done
 
-# Ancien modèle français. Les anciennes règles du catalogue exigent le rôle « gestion » : on les retire.
-# L'ancienne base des ventes reste lisible par la gestion pour la migration vers « sales ».
-rev=$(curl -s -u "$AUTH" "$URL/catalogue/_design/regles" | sed -n 's/.*"_rev":"\([^"]*\)".*/\1/p')
-if [ -n "$rev" ]; then req DELETE "/catalogue/_design/regles?rev=$rev"; fi
-if curl -fs -u "$AUTH" "$URL/ventes" >/dev/null; then
-  req PUT "/ventes/_security" '{"admins":{"names":[],"roles":["_admin"]},"members":{"names":[],"roles":["manager"]}}'
-fi
-
 # Chaque utilisateur a le rôle de même nom
 for name in volunteer manager; do
   [ "$name" = volunteer ] && password="$VOLUNTEER_PASSWORD" || password="$MANAGER_PASSWORD"
