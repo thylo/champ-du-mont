@@ -22,17 +22,25 @@ put() {
 echo "Attente de CouchDB…"
 until curl -fs "$URL/_up" >/dev/null; do sleep 1; done
 
-for base in catalogue ventes; do
+for base in catalogue sales; do
   req PUT "/$base"
-  req PUT "/$base/_security" '{"admins":{"names":[],"roles":["_admin"]},"members":{"names":[],"roles":["benevole","gestion"]}}'
-  regle=$(sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' "/regles/$base.js" | tr '\n' ' ')
-  put "/$base/_design/regles" "{\"validate_doc_update\":\"$regle\"}"
+  req PUT "/$base/_security" '{"admins":{"names":[],"roles":["_admin"]},"members":{"names":[],"roles":["volunteer","manager"]}}'
+  rule=$(sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' "/rules/$base.js" | tr '\n' ' ')
+  put "/$base/_design/rules" "{\"validate_doc_update\":\"$rule\"}"
 done
 
+# Ancien modèle français. Les anciennes règles du catalogue exigent le rôle « gestion » : on les retire.
+# L'ancienne base des ventes reste lisible par la gestion pour la migration vers « sales ».
+rev=$(curl -s -u "$AUTH" "$URL/catalogue/_design/regles" | sed -n 's/.*"_rev":"\([^"]*\)".*/\1/p')
+if [ -n "$rev" ]; then req DELETE "/catalogue/_design/regles?rev=$rev"; fi
+if curl -fs -u "$AUTH" "$URL/ventes" >/dev/null; then
+  req PUT "/ventes/_security" '{"admins":{"names":[],"roles":["_admin"]},"members":{"names":[],"roles":["manager"]}}'
+fi
+
 # Chaque utilisateur a le rôle de même nom
-for nom in benevole gestion; do
-  [ "$nom" = benevole ] && mdp="$BENEVOLE_PASSWORD" || mdp="$GESTION_PASSWORD"
-  put "/_users/org.couchdb.user:$nom" "{\"name\":\"$nom\",\"password\":\"$mdp\",\"roles\":[\"$nom\"],\"type\":\"user\"}"
+for name in volunteer manager; do
+  [ "$name" = volunteer ] && password="$VOLUNTEER_PASSWORD" || password="$MANAGER_PASSWORD"
+  put "/_users/org.couchdb.user:$name" "{\"name\":\"$name\",\"password\":\"$password\",\"roles\":[\"$name\"],\"type\":\"user\"}"
 done
 
 echo "CouchDB initialisé ✔"

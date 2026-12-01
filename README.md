@@ -11,22 +11,22 @@ téléphone ── PouchDB (IndexedDB) ──réplication──▶ /db ──▶
 ```
 
 - **catalogue** : serveur → téléphones. Seule la gestion écrit.
-- **ventes** : téléphones → serveur. Création uniquement : une vente ne se modifie ni ne se supprime. Son `_id` est la communication structurée : appareil (3 chiffres) + compteur local (7) + modulo 97.
+- **sales** : téléphones → serveur. Création uniquement : une vente ne se modifie pas ; seule la gestion peut effacer l'historique. Son `_id` est la communication structurée : appareil (3 chiffres) + compteur local (7) + modulo 97.
 
-Les règles sont dans `docker/couchdb/regles/` et posées par `docker/couchdb/init.sh` (idempotent).
+Les règles sont dans `docker/couchdb/rules/` et posées par `docker/couchdb/init.sh` (idempotent).
 
 ## Local
 
 ```bash
 cp .env.example .env
 npm install
-npm run db:up      # CouchDB + bases, règles, utilisateurs benevole / gestion
+npm run db:up      # CouchDB + bases, règles, utilisateurs volunteer / manager
 npm run dev        # http://localhost:5173
 npm test
 ```
 
-1. Ouvrir `#/gestion`, se connecter (mot de passe `GESTION_PASSWORD`) et créer des articles.
-2. Sur chaque téléphone : donner un nom (« Bar gauche ») et entrer le mot de passe `BENEVOLE_PASSWORD`. Le numéro qui préfixe les communications structurées est attribué automatiquement.
+1. Ouvrir `#/management`, se connecter (mot de passe `MANAGER_PASSWORD`) et créer des articles.
+2. Sur chaque téléphone : donner un nom (« Bar gauche ») et entrer le mot de passe `VOLUNTEER_PASSWORD`. Le numéro qui préfixe les communications structurées est attribué automatiquement.
 
 Fauxton : http://localhost:5984/_utils
 
@@ -41,7 +41,18 @@ Sans Coolify : `npm run prod:up` (app sur `127.0.0.1:8080` via `compose.override
 
 **Ne jamais déployer pendant le marché.** Le service worker sert la version en cache et télécharge la nouvelle (page + fichiers) pour le lancement suivant.
 
-Si `BENEVOLE_PASSWORD` change, chaque téléphone affiche un champ pour saisir le nouveau mot de passe. Les ventes restent sur le téléphone en attendant.
+Si `VOLUNTEER_PASSWORD` change, chaque téléphone affiche un champ pour saisir le nouveau mot de passe. Les ventes restent sur le téléphone en attendant.
+
+## Migration vers le modèle anglais (décembre 2026)
+
+Le code et les données sont passés en anglais (base `ventes` → `sales`, champs `libelle` → `label`, etc.). Hors marché :
+
+1. Sauvegarder (`./scripts/sauvegarde.sh`).
+2. Sur Coolify, renommer les variables : `BENEVOLE_PASSWORD` → `VOLUNTEER_PASSWORD` et `GESTION_PASSWORD` → `MANAGER_PASSWORD` **en gardant les mêmes valeurs**, `VITE_BENEFICIAIRE` → `VITE_BENEFICIARY`, `VITE_CHAMP_REF` → `VITE_REFERENCE_FIELD` (`structure` → `structured`, `libre` → `free`).
+3. Déployer, puis se connecter tout de suite à la gestion : la connexion convertit le catalogue et copie les ventes dans `sales`.
+4. Ouvrir l'app sur chaque téléphone avec du réseau : il convertit ses données locales une fois.
+
+Ensuite, supprimer `src/lib/migration.js` et ses deux appels. L'ancienne base `ventes` peut être supprimée dans Fauxton.
 
 ## Sauvegarde
 
@@ -53,7 +64,7 @@ Les sauvegardes automatiques de Coolify ne couvrent pas ce service :
 
 ## Avant le marché
 
-- Scanner le QR avec les principales apps bancaires belges. Si la communication n'est pas reprise, rebuilder avec `VITE_CHAMP_REF=libre`.
+- Scanner le QR avec les principales apps bancaires belges. Si la communication n'est pas reprise, rebuilder avec `VITE_REFERENCE_FIELD=free`.
 - Vérifier `chrome://version` sur le plus vieux téléphone (Vite vise Chrome 111 par défaut, voir `vite.config.js`).
 - Tester la 4G dans la grange : le client a besoin de réseau pour payer.
 - Installer chaque téléphone avec du réseau, puis ouvrir l'app une fois en ligne pour qu'elle fonctionne hors ligne.

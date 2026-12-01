@@ -32,18 +32,18 @@ services:
     environment:
       COUCHDB_USER: ${COUCHDB_USER}
       COUCHDB_PASSWORD: ${COUCHDB_PASSWORD}
-      BENEVOLE_PASSWORD: ${BENEVOLE_PASSWORD:?BENEVOLE_PASSWORD manquant dans .env}
-      GESTION_PASSWORD: ${GESTION_PASSWORD:?GESTION_PASSWORD manquant dans .env}
+      VOLUNTEER_PASSWORD: ${VOLUNTEER_PASSWORD:?VOLUNTEER_PASSWORD manquant dans .env}
+      MANAGER_PASSWORD: ${MANAGER_PASSWORD:?MANAGER_PASSWORD manquant dans .env}
     restart: "no"
 
   web:
     build:
       context: .
       args:
-        VITE_BENEFICIAIRE: ${VITE_BENEFICIAIRE:?VITE_BENEFICIAIRE manquant dans .env}
+        VITE_BENEFICIARY: ${VITE_BENEFICIARY:?VITE_BENEFICIARY manquant dans .env}
         VITE_IBAN: ${VITE_IBAN:?VITE_IBAN manquant dans .env}
-        # Optionnel : « libre » si une app bancaire ne reprend pas la communication structurée
-        VITE_CHAMP_REF: ${VITE_CHAMP_REF:-structure}
+        # Optionnel : « free » si une app bancaire ne reprend pas la communication structurée
+        VITE_REFERENCE_FIELD: ${VITE_REFERENCE_FIELD:-structured}
     restart: unless-stopped
     depends_on:
       couchdb:

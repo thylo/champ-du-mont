@@ -1,33 +1,38 @@
-// Hors ligne : tout est servi depuis le cache, puis mis à jour en arrière-plan à chaque ouverture.
-// La nouvelle page ne remplace l'ancienne qu'une fois tous ses fichiers en cache : jamais d'écran blanc.
-// CouchDB (/db) n'est jamais intercepté.
-const CACHE = 'caisse'
+// Offline: everything is served from the cache, then updated in the background on each launch.
+// The new page only replaces the old one once all its files are cached: never a blank screen.
+// CouchDB (/db) is never intercepted.
+const CACHE = 'app'
 
-async function mettreAJour() {
+async function update() {
   const page = await fetch('/', { cache: 'no-cache' })
   if (!page.ok) return
-  const fichiers = ['/favicon.svg', '/manifest.webmanifest', ...new Set((await page.clone().text()).match(/\/assets\/[^"']+/g))]
+  const files = ['/favicon.svg', '/manifest.webmanifest', ...new Set((await page.clone().text()).match(/\/assets\/[^"']+/g))]
   const cache = await caches.open(CACHE)
-  await cache.addAll(fichiers)
+  await cache.addAll(files)
   await cache.put('/', page)
-  // Supprime les fichiers des versions précédentes
-  for (const requete of await cache.keys()) {
-    const chemin = new URL(requete.url).pathname
-    if (chemin !== '/' && !fichiers.includes(chemin)) await cache.delete(requete)
+  // Remove files from previous versions
+  for (const request of await cache.keys()) {
+    const path = new URL(request.url).pathname
+    if (path !== '/' && !files.includes(path)) await cache.delete(request)
   }
+}
+
+// Remove caches with another name (e.g. the former "caisse" cache)
+async function removeOtherCaches() {
+  for (const name of await caches.keys()) if (name !== CACHE) await caches.delete(name)
 }
 
 self.addEventListener('install', (e) => {
   self.skipWaiting()
-  e.waitUntil(mettreAJour())
+  e.waitUntil(update())
 })
-self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()))
+self.addEventListener('activate', (e) => e.waitUntil(removeOtherCaches().then(() => self.clients.claim())))
 
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url)
   if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/db/')) return
 
   const navigation = e.request.mode === 'navigate'
-  if (navigation) e.waitUntil(mettreAJour().catch(() => {}))
-  e.respondWith(caches.match(navigation ? '/' : e.request).then((copie) => copie || fetch(e.request)))
+  if (navigation) e.waitUntil(update().catch(() => {}))
+  e.respondWith(caches.match(navigation ? '/' : e.request).then((cached) => cached || fetch(e.request)))
 })

@@ -1,56 +1,57 @@
 <script>
-  import { etat, demarrer, changerMotDePasse } from './lib/db.svelte.js'
-  import Installation from './lib/Installation.svelte'
-  import Caisse from './lib/Caisse.svelte'
-  import Paiement from './lib/Paiement.svelte'
-  import Historique from './lib/Historique.svelte'
-  import Gestion from './lib/Gestion.svelte'
+  import { store, start, changePassword } from './lib/db.svelte.js'
+  import Setup from './lib/Setup.svelte'
+  import Checkout from './lib/Checkout.svelte'
+  import Payment from './lib/Payment.svelte'
+  import History from './lib/History.svelte'
+  import Management from './lib/Management.svelte'
 
-  const pages = { caisse: Caisse, paiement: Paiement, historique: Historique }
-  const lireRoute = () => location.hash.slice(2) || 'caisse'
+  const pages = { checkout: Checkout, payment: Payment, history: History }
+  const currentRoute = () => location.hash.slice(2) || 'checkout'
 
-  let route = $state(lireRoute())
-  const Page = $derived(route === 'gestion' ? Gestion : etat.appareil ? (pages[route] ?? Caisse) : Installation)
+  let route = $state(currentRoute())
+  const Page = $derived(route === 'management' ? Management : store.device ? (pages[route] ?? Checkout) : Setup)
 
-  const maj = $derived(etat.articles.reduce((max, a) => (a.maj > max ? a.maj : max), ''))
-  const date = (iso) => new Date(iso).toLocaleString('fr-BE', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })
+  const catalogueUpdatedAt = $derived(store.articles.reduce((latest, a) => (a.updatedAt > latest ? a.updatedAt : latest), ''))
+  const formatDate = (iso) => new Date(iso).toLocaleString('fr-BE', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })
 
-  let erreurMotDePasse = $state('')
+  let passwordError = $state('')
 
-  async function nouveauMotDePasse(e) {
+  async function submitPassword(e) {
     e.preventDefault()
     try {
-      await changerMotDePasse(new FormData(e.currentTarget).get('motDePasse'))
-      erreurMotDePasse = ''
+      await changePassword(new FormData(e.currentTarget).get('password'))
+      passwordError = ''
     } catch (err) {
-      erreurMotDePasse = err.message
+      passwordError = err.message
     }
   }
 
-  demarrer()
+  start()
 </script>
 
-<svelte:window onhashchange={() => (route = lireRoute())} />
+<svelte:window onhashchange={() => (route = currentRoute())} />
 
-<header class="c-entete">
-  <nav><a href="#/caisse">Caisse</a> · <a href="#/historique">Historique</a> · <a href="#/gestion">Gestion</a></nav>
-  <p class="c-entete__statut">
-    {#if etat.appareil}{etat.appareil.nom} · {etat.synchro}{/if}
-    {#if maj} · Catalogue du {date(maj)}{/if}
+<header class="c-header">
+  <nav><a href="#/checkout">Caisse</a> · <a href="#/history">Historique</a> · <a href="#/management">Gestion</a></nav>
+  <p class="c-header__status">
+    {#if store.device}{store.device.name} · {store.syncStatus}{/if}
+    {#if catalogueUpdatedAt} · Catalogue du {formatDate(catalogueUpdatedAt)}{/if}
   </p>
-  {#if etat.refusees}
-    <p class="c-erreur">{etat.refusees} vente(s) refusée(s) par le serveur : prévenir la gestion, elles ne seront pas envoyées.</p>
+  {#if store.startError}<p class="c-error">{store.startError}</p>{/if}
+  {#if store.rejectedCount}
+    <p class="c-error">{store.rejectedCount} vente(s) refusée(s) par le serveur : prévenir la gestion, elles ne seront pas envoyées.</p>
   {/if}
-  {#if etat.motDePasseRefuse}
-    <p class="c-erreur">Le mot de passe bénévole a changé : saisissez le nouveau pour reprendre l'envoi des ventes.</p>
-    <form class="o-ligne" onsubmit={nouveauMotDePasse}>
-      <input name="motDePasse" type="password" required autocomplete="current-password" />
+  {#if store.passwordRejected}
+    <p class="c-error">Le mot de passe bénévole a changé : saisissez le nouveau pour reprendre l'envoi des ventes.</p>
+    <form class="o-row" onsubmit={submitPassword}>
+      <input name="password" type="password" required autocomplete="current-password" />
       <button>Valider</button>
     </form>
-    {#if erreurMotDePasse}<p class="c-erreur">{erreurMotDePasse}</p>{/if}
+    {#if passwordError}<p class="c-error">{passwordError}</p>{/if}
   {/if}
 </header>
 
 <main>
-  {#if etat.appareil !== undefined}<Page />{/if}
+  {#if store.device !== undefined}<Page />{/if}
 </main>

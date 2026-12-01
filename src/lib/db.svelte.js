@@ -1,150 +1,158 @@
 import PouchDB from 'pouchdb-browser'
-import { ogm, total } from './paiement.js'
+import { migrateDevice } from './migration.js'
+import { structuredReference, total } from './payment.js'
 
-/** Bases locales (IndexedDB) : la caisse fonctionne sans réseau. */
+/** Local databases (IndexedDB): the checkout works without network. */
 export const catalogue = new PouchDB('catalogue')
-export const ventes = new PouchDB('ventes')
+export const sales = new PouchDB('sales')
 
-export const etat = $state({
-  appareil: undefined, // undefined : chargement · null : téléphone pas encore installé
+export const store = $state({
+  device: undefined, // undefined: loading · null: phone not set up yet
   articles: [],
-  synchro: 'Hors ligne',
-  panier: [],
-  encours: null, // vente par virement en attente de paiement
-  refusees: 0, // ventes refusées par le serveur (jamais renvoyées)
-  motDePasseRefuse: false, // le mot de passe bénévole a changé sur le serveur
+  syncStatus: 'Hors ligne',
+  cart: [],
+  pendingSale: null, // transfer sale waiting for payment
+  rejectedCount: 0, // sales rejected by the server (never sent again)
+  passwordRejected: false, // the volunteer password changed on the server
+  startError: '',
 })
 
-// Jamais de cookie : CouchDB privilégie un cookie de session (ex. Fauxton) sur l'auth basic
-const sansCookie = { credentials: 'omit' }
+// Never send cookies: CouchDB prefers a session cookie (e.g. Fauxton) over basic auth
+const withoutCookies = { credentials: 'omit' }
 
-/** Base CouchDB, via le proxy /db de la même origine. */
-export const distante = (nom, utilisateur, motDePasse) =>
-  new PouchDB(`${location.origin}/db/${nom}`, {
+/** CouchDB database, through the same-origin /db proxy. */
+export const remote = (name, username, password) =>
+  new PouchDB(`${location.origin}/db/${name}`, {
     skip_setup: true,
-    auth: { username: utilisateur, password: motDePasse },
-    fetch: (url, opts) => PouchDB.fetch(url, { ...opts, ...sansCookie }),
+    auth: { username, password },
+    fetch: (url, options) => PouchDB.fetch(url, { ...options, ...withoutCookies }),
   })
 
-/** Vérifie un mot de passe : l'utilisateur doit avoir le rôle du même nom. */
-export async function verifier(utilisateur, motDePasse) {
-  // Encodage UTF-8 comme PouchDB et CouchDB (sinon les accents ne passent pas)
-  const jeton = btoa(unescape(encodeURIComponent(`${utilisateur}:${motDePasse}`)))
+/** Checks a password: the user must have the role of the same name. */
+export async function checkPassword(username, password) {
+  // UTF-8 encoding like PouchDB and CouchDB (otherwise accented characters fail)
+  const token = btoa(unescape(encodeURIComponent(`${username}:${password}`)))
   let session
   try {
-    const reponse = await fetch('/db/_session', { ...sansCookie, headers: { Authorization: `Basic ${jeton}` } })
-    session = await reponse.json()
+    const response = await fetch('/db/_session', { ...withoutCookies, headers: { Authorization: `Basic ${token}` } })
+    session = await response.json()
   } catch {
     throw new Error('Serveur injoignable : vérifiez le réseau.')
   }
-  if (!session.userCtx?.roles.includes(utilisateur)) throw new Error('Mot de passe incorrect.')
+  if (!session.userCtx?.roles.includes(username)) throw new Error('Mot de passe incorrect.')
 }
 
-export async function articlesDe(db) {
-  const { rows } = await db.allDocs({ include_docs: true, startkey: 'article:', endkey: 'article:￰' })
+export async function listArticles(db) {
+  const { rows } = await db.allDocs({ include_docs: true, startkey: 'article:', endkey: 'article:￿' })
   return rows
-    .map((r) => r.doc)
-    .sort((a, b) => a.categorie.localeCompare(b.categorie) || a.libelle.localeCompare(b.libelle))
+    .map((row) => row.doc)
+    .sort((a, b) => a.category.localeCompare(b.category) || a.label.localeCompare(b.label))
 }
 
-/** Numéro suivant le plus grand appareil déjà installé. */
-async function numeroLibre(db) {
-  const { rows } = await db.allDocs({ startkey: 'appareil:￰', endkey: 'appareil:', descending: true, limit: 1 })
-  return rows.length ? Number(rows[0].id.slice('appareil:'.length)) + 1 : 1
+/** Number following the highest device already set up. */
+async function nextDeviceNumber(db) {
+  const { rows } = await db.allDocs({ startkey: 'device:￿', endkey: 'device:', descending: true, limit: 1 })
+  return rows.length ? Number(rows[0].id.slice('device:'.length)) + 1 : 1
 }
 
 /**
- * Enregistre l'appareil sur le serveur sous le premier numéro libre (les 3 premiers chiffres
- * des communications structurées). Un numéro déjà pris est refusé (409) : on essaie le suivant.
+ * Registers the device on the server under the first free number (the first 3 digits of
+ * structured communications). A number already taken is rejected (409): try the next one.
  */
-export async function installer(nom, motDePasse) {
-  await verifier('benevole', motDePasse)
-  const db = distante('ventes', 'benevole', motDePasse)
-  let numero = await numeroLibre(db)
+export async function setUpDevice(name, password) {
+  await checkPassword('volunteer', password)
+  const db = remote('sales', 'volunteer', password)
+  let number = await nextDeviceNumber(db)
   for (;;) {
     try {
-      await db.put({ _id: `appareil:${String(numero).padStart(3, '0')}`, nom, creeLe: new Date().toISOString() })
+      await db.put({ _id: `device:${String(number).padStart(3, '0')}`, name, createdAt: new Date().toISOString() })
       break
     } catch (err) {
       if (err.status !== 409) throw err
-      numero++
+      number++
     }
   }
-  await ventes.put({ _id: '_local/appareil', numero, nom, motDePasse })
-  await demarrer()
+  await sales.put({ _id: '_local/device', number, name, password })
+  await start()
 }
 
-export async function demarrer() {
-  const appareil = await ventes.get('_local/appareil').catch(() => null)
-  etat.appareil = appareil && { numero: appareil.numero, nom: appareil.nom }
-  if (!appareil) return
+export async function start() {
+  try {
+    await migrateDevice(sales, remote, (name) => new PouchDB(name))
+  } catch (err) {
+    store.startError = `Mise à jour des données impossible (${err.message}). Connectez le téléphone au réseau puis relancez l'app.`
+    return
+  }
+  const device = await sales.get('_local/device').catch(() => null)
+  store.device = device && { number: device.number, name: device.name }
+  if (!device) return
 
-  // Demande au navigateur de ne jamais effacer les ventes pas encore envoyées
+  // Ask the browser never to evict sales that have not been sent yet
   navigator.storage?.persist?.()
 
-  const lire = async () => (etat.articles = await articlesDe(catalogue))
-  lire()
-  catalogue.changes({ since: 'now', live: true }).on('change', lire)
+  const load = async () => (store.articles = await listArticles(catalogue))
+  load()
+  catalogue.changes({ since: 'now', live: true }).on('change', load)
 
-  synchroniser(appareil.motDePasse)
+  sync(device.password)
 }
 
 let replications = []
 
-function synchroniser(motDePasse) {
-  replications.forEach((r) => r.cancel())
+function sync(password) {
+  replications.forEach((replication) => replication.cancel())
   const options = { live: true, retry: true }
   replications = [
-    catalogue.replicate.from(distante('catalogue', 'benevole', motDePasse), options),
-    ventes.replicate.to(distante('ventes', 'benevole', motDePasse), options),
+    catalogue.replicate.from(remote('catalogue', 'volunteer', password), options),
+    sales.replicate.to(remote('sales', 'volunteer', password), options),
   ]
-  etat.motDePasseRefuse = false
-  replications.forEach(suivre)
+  store.passwordRejected = false
+  replications.forEach(track)
 }
 
-/** Après un changement du mot de passe bénévole sur le serveur. */
-export async function changerMotDePasse(motDePasse) {
-  await verifier('benevole', motDePasse)
-  await ventes.put({ ...(await ventes.get('_local/appareil')), motDePasse })
-  synchroniser(motDePasse)
+/** After the volunteer password changed on the server. */
+export async function changePassword(password) {
+  await checkPassword('volunteer', password)
+  await sales.put({ ...(await sales.get('_local/device')), password })
+  sync(password)
 }
 
-const heure = () => new Date().toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit' })
+const time = () => new Date().toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit' })
 
-function suivre(replication) {
-  const probleme = (err) => {
-    if (err?.status === 401) etat.motDePasseRefuse = true
+function track(replication) {
+  const unauthorized = (err) => {
+    if (err?.status === 401) store.passwordRejected = true
     return err
   }
   replication
-    .on('active', () => (etat.synchro = 'Synchronisation…'))
-    .on('paused', (err) => (etat.synchro = probleme(err) ? 'Hors ligne' : `Synchronisé à ${heure()}`))
-    .on('denied', () => etat.refusees++)
-    .on('error', (err) => (etat.synchro = `Erreur : ${probleme(err).message}`))
+    .on('active', () => (store.syncStatus = 'Synchronisation…'))
+    .on('paused', (err) => (store.syncStatus = unauthorized(err) ? 'Hors ligne' : `Synchronisé à ${time()}`))
+    .on('denied', () => store.rejectedCount++)
+    .on('error', (err) => (store.syncStatus = `Erreur : ${unauthorized(err).message}`))
 }
 
-// Les ventes passent une par une pour qu'un double tap ne donne jamais deux fois le même numéro
-let file = Promise.resolve()
+// Sales are created one at a time so a double tap never gets the same number twice
+let queue = Promise.resolve()
 
-async function incrementer() {
-  const compteur = await ventes.get('_local/compteur').catch(() => ({ _id: '_local/compteur', valeur: 0 }))
-  compteur.valeur++
-  await ventes.put(compteur)
-  return compteur.valeur
+async function nextCounter() {
+  const counter = await sales.get('_local/counter').catch(() => ({ _id: '_local/counter', value: 0 }))
+  counter.value++
+  await sales.put(counter)
+  return counter.value
 }
 
-/** Prépare une vente avec une communication structurée unique. Elle n'est pas encore enregistrée. */
-export async function nouvelleVente(lignes, mode) {
-  file = file.catch(() => {}).then(incrementer)
-  const compteur = await file
+/** Prepares a sale with a unique structured communication. It is not saved yet. */
+export async function newSale(lines, method) {
+  queue = queue.catch(() => {}).then(nextCounter)
+  const counter = await queue
   return {
-    _id: ogm(etat.appareil.numero, compteur),
-    appareil: etat.appareil.nom,
-    mode,
-    total: total(lignes),
-    lignes: $state.snapshot(lignes),
-    creeLe: new Date().toISOString(),
+    _id: structuredReference(store.device.number, counter),
+    device: store.device.name,
+    method,
+    total: total(lines),
+    lines: $state.snapshot(lines),
+    createdAt: new Date().toISOString(),
   }
 }
 
-export const enregistrer = (vente) => ventes.put($state.snapshot(vente))
+export const saveSale = (sale) => sales.put($state.snapshot(sale))
