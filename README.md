@@ -1,6 +1,6 @@
 # Caisse du marché
 
-Une super application.
+Une super application avec des modifications en dev.
 Caisse hors-ligne pour le bar du marché de Noël. On choisit des articles (ou un montant libre), le téléphone affiche un QR de virement EPC avec une communication structurée unique, et le client scanne avec l'app de sa banque. Les ventes en liquide sont aussi enregistrées.
 
 ```
