@@ -1,9 +1,16 @@
 import PouchDB from 'pouchdb-browser'
 import { structuredReference, total } from './payment.js'
 
+/**
+ * Version of the stored data. Bump it whenever documents change shape (fields, values, ids):
+ * phones then start from new, empty local databases and delete the old ones.
+ * Make sure every phone is synced first: sales not sent yet would be lost.
+ */
+const DATA_VERSION = 1
+
 /** Local databases (IndexedDB): the checkout works without network. */
-export const catalogue = new PouchDB('catalogue')
-export const sales = new PouchDB('sales')
+export const catalogue = new PouchDB(`catalogue-v${DATA_VERSION}`)
+export const sales = new PouchDB(`sales-v${DATA_VERSION}`)
 
 export const store = $state({
   device: undefined, // undefined: loading · null: phone not set up yet
@@ -57,24 +64,56 @@ async function nextDeviceNumber(db) {
  * Registers the device on the server under the first free number (the first 3 digits of
  * structured communications). A number already taken is rejected (409): try the next one.
  */
+const deviceDocId = (number) => `device:${String(number).padStart(3, '0')}`
+
 export async function setUpDevice(name, password) {
   await checkPassword('volunteer', password)
   const db = remote('sales', 'volunteer', password)
   let number = await nextDeviceNumber(db)
+  // Also identifies this registration: see checkRegistration()
+  const createdAt = new Date().toISOString()
   for (;;) {
     try {
-      await db.put({ _id: `device:${String(number).padStart(3, '0')}`, name, createdAt: new Date().toISOString() })
+      await db.put({ _id: deviceDocId(number), name, createdAt })
       break
     } catch (err) {
       if (err.status !== 409) throw err
       number++
     }
   }
-  await sales.put({ _id: '_local/device', number, name, password })
+  await sales.put({ _id: '_local/device', number, name, password, createdAt })
   await start()
 }
 
+/** Deletes local databases left by other data versions (PouchDB prefixes their IndexedDB name). */
+async function deleteOutdatedDatabases() {
+  const current = [catalogue.name, sales.name].map((name) => PouchDB.prefix + name)
+  const databases = (await indexedDB.databases?.()) ?? []
+  for (const { name } of databases) {
+    if (name.startsWith(PouchDB.prefix) && !current.includes(name)) indexedDB.deleteDatabase(name)
+  }
+}
+
+/**
+ * When the server no longer knows this registration (server recreated, or number given to another
+ * phone), this phone's data is meaningless: delete it and show the setup again.
+ * Only on a clear answer from the server: offline or a wrong password changes nothing.
+ */
+async function checkRegistration(device) {
+  let registration = null
+  try {
+    registration = await remote('sales', 'volunteer', device.password).get(deviceDocId(device.number))
+  } catch (err) {
+    if (err.status !== 404 || !['missing', 'deleted'].includes(err.reason)) return
+  }
+  if (registration?.createdAt === device.createdAt) return
+  replications.forEach((replication) => replication.cancel())
+  await Promise.all([catalogue.destroy(), sales.destroy()])
+  location.reload()
+}
+
 export async function start() {
+  deleteOutdatedDatabases()
   const device = await sales.get('_local/device').catch(() => null)
   store.device = device && { number: device.number, name: device.name }
   if (!device) return
@@ -87,6 +126,7 @@ export async function start() {
   catalogue.changes({ since: 'now', live: true }).on('change', load)
 
   sync(device.password)
+  checkRegistration(device)
 }
 
 let replications = []

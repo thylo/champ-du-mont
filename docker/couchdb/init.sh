@@ -25,7 +25,8 @@ until curl -fs "$URL/_up" >/dev/null; do sleep 1; done
 for base in catalogue sales; do
   req PUT "/$base"
   req PUT "/$base/_security" '{"admins":{"names":[],"roles":["_admin"]},"members":{"names":[],"roles":["volunteer","manager"]}}'
-  rule=$(sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' "/rules/$base.js" | tr '\n' ' ')
+  # Échappe \ et " puis garde les retours à la ligne (\n) : un commentaire // ne masque pas la suite
+  rule=$(sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' "/rules/$base.js" | awk '{ printf "%s\\n", $0 }')
   put "/$base/_design/rules" "{\"validate_doc_update\":\"$rule\"}"
 done
 

@@ -7,6 +7,7 @@
   const categories = $derived([...new Set(articles.map((a) => a.category))])
   let error = $state('')
   let message = $state('')
+  let erasing = $state(false)
 
   const emptyArticle = () => ({ label: '', category: '', price: '', active: true })
   let form = $state(emptyArticle())
@@ -91,12 +92,21 @@
   // Server only: each device keeps its local sales and its numbering
   const eraseSales = () =>
     attempt(async () => {
-      const { rows } = await allSales()
-      const results = await dbs.sales.bulkDocs(rows.map((row) => ({ _id: row.id, _rev: row.value.rev, _deleted: true })))
-      const failed = results.filter((result) => result.error).length
-      if (failed) throw new Error(`${failed} vente(s) n'ont pas pu être supprimées.`)
-      message = `${results.length} vente(s) supprimée(s).`
+      erasing = true
+      try {
+        await deleteAllSales()
+      } finally {
+        erasing = false
+      }
     })
+
+  async function deleteAllSales() {
+    const { rows } = await allSales()
+    const results = await dbs.sales.bulkDocs(rows.map((row) => ({ _id: row.id, _rev: row.value.rev, _deleted: true })))
+    const failed = results.filter((result) => result.error).length
+    if (failed) throw new Error(`${failed} vente(s) n'ont pas pu être supprimées.`)
+    message = `${results.length} vente(s) supprimée(s).`
+  }
 </script>
 
 <h1>Gestion</h1>
@@ -157,7 +167,7 @@
   <details>
     <summary>Supprimer l'historique des ventes</summary>
     <p>Toutes les ventes sont effacées du serveur, définitivement.</p>
-    <button class="c-danger" onclick={eraseSales}>Confirmer la suppression</button>
+    <button class="c-danger" disabled={erasing} onclick={eraseSales}>Confirmer la suppression</button>
   </details>
   {#if message}<p>{message}</p>{/if}
 {/if}

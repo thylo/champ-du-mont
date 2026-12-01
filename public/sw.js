@@ -5,7 +5,8 @@ const CACHE = 'app'
 
 async function update() {
   const page = await fetch('/', { cache: 'no-cache' })
-  if (!page.ok) return
+  // Fails the install: the previous version and its cache stay in place
+  if (!page.ok) throw new Error(`Page unavailable (${page.status})`)
   const files = ['/favicon.svg', '/manifest.webmanifest', ...new Set((await page.clone().text()).match(/\/assets\/[^"']+/g))]
   const cache = await caches.open(CACHE)
   await cache.addAll(files)

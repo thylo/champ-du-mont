@@ -43,6 +43,11 @@ Sans Coolify : `npm run prod:up` (app sur `127.0.0.1:8080` via `compose.override
 
 Si `VOLUNTEER_PASSWORD` change, chaque téléphone affiche un champ pour saisir le nouveau mot de passe. Les ventes restent sur le téléphone en attendant.
 
+## Données périmées sur les téléphones
+
+- **Format des données changé** (champs, valeurs, identifiants) : incrémenter `DATA_VERSION` dans `src/lib/db.svelte.js`. Les téléphones repartent de bases locales vides et suppriment les anciennes. Avant de déployer, vérifier que chaque téléphone affiche « Synchronisé » : les ventes pas encore envoyées seraient perdues.
+- **Serveur recréé** : rien à faire. Chaque téléphone vérifie au démarrage que le serveur connaît encore son inscription. Sinon il efface ses données et réaffiche l'installation.
+
 ## Sauvegarde
 
 Les sauvegardes automatiques de Coolify ne couvrent pas ce service :
