@@ -2,6 +2,7 @@
   "name": "champ-du-mont",
   "private": true,
   "version": "0.0.0",
+  "author": "Julien Moreau",
   "type": "module",
   "scripts": {
     "dev": "vite",
